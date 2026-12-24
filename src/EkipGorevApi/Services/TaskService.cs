@@ -4,6 +4,7 @@ using EkipGorevApi.Errors;
 using EkipGorevApi.Models;
 using EkipGorevApi.Users;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace EkipGorevApi.Services;
 
@@ -60,6 +61,7 @@ public class TaskService(AppDbContext db, CurrentUser currentUser, TimeProvider 
 
     public async Task<TaskResponse> UpdateAsync(int id, TaskRequest request)
     {
+        await using var transaction = await BeginWriteAsync();
         var task = await FindTaskAsync(id);
         var assignee = await FindAssigneeAsync(request.AssigneeId!.Value);
 
@@ -74,6 +76,7 @@ public class TaskService(AppDbContext db, CurrentUser currentUser, TimeProvider 
         task.DueDate = request.DueDate!.Value;
 
         await db.SaveChangesAsync();
+        await transaction.CommitAsync();
 
         return TaskResponse.From(task);
     }
@@ -86,6 +89,7 @@ public class TaskService(AppDbContext db, CurrentUser currentUser, TimeProvider 
 
     public async Task<TaskResponse> ChangeStatusAsync(int id, TaskItemStatus newStatus)
     {
+        await using var transaction = await BeginWriteAsync();
         var task = await FindTaskAsync(id);
 
         EnsureCanChangeStatus(task);
@@ -115,6 +119,7 @@ public class TaskService(AppDbContext db, CurrentUser currentUser, TimeProvider 
             task.CompletedAt = now;
 
         await db.SaveChangesAsync();
+        await transaction.CommitAsync();
 
         return TaskResponse.From(task);
     }
@@ -133,6 +138,7 @@ public class TaskService(AppDbContext db, CurrentUser currentUser, TimeProvider 
 
     public async Task<SubTaskResponse> AddSubTaskAsync(int taskId, SubTaskRequest request)
     {
+        await using var transaction = await BeginWriteAsync();
         var task = await FindTaskAsync(taskId);
 
         // Aksi halde bitmiş bir görevin bitmemiş alt görevi olurdu.
@@ -143,6 +149,7 @@ public class TaskService(AppDbContext db, CurrentUser currentUser, TimeProvider 
         var subTask = new SubTask { Title = request.Title! };
         task.SubTasks.Add(subTask);
         await db.SaveChangesAsync();
+        await transaction.CommitAsync();
 
         return SubTaskResponse.From(subTask);
     }
@@ -159,6 +166,13 @@ public class TaskService(AppDbContext db, CurrentUser currentUser, TimeProvider 
         await db.SaveChangesAsync();
 
         return SubTaskResponse.From(subTask);
+    }
+
+    // Kuralı kontrol etmek ile kaydetmek arasına başka bir yazma isteği giremesin diye kullanılır.
+    // SQLite'ta bu transaction yazma kilidini baştan alır (BEGIN IMMEDIATE), ikinci istek sırasını bekler.
+    private Task<IDbContextTransaction> BeginWriteAsync()
+    {
+        return db.Database.BeginTransactionAsync();
     }
 
     private void EnsureCanChangeStatus(TaskItem task)

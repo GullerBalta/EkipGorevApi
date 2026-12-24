@@ -106,6 +106,24 @@ public class TaskRulesTests : IDisposable
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Concurrent_starts_cannot_exceed_active_task_limit()
+    {
+        await CreateStartedTaskAsync(Mehmet);
+        await CreateStartedTaskAsync(Mehmet);
+
+        var waitingTasks = new List<int>();
+        for (var i = 0; i < 10; i++)
+            waitingTasks.Add(await CreateTaskAsync(Mehmet));
+
+        // Mehmet ve Ayşe, kalan tek yer için aynı anda farklı görevleri başlatır.
+        var responses = await Task.WhenAll(waitingTasks.Select((taskId, i) => Task.Run(
+            () => ChangeStatusAsync(i % 2 == 0 ? Mehmet : Ayse, taskId, TaskItemStatus.InProgress))));
+
+        Assert.Equal(1, responses.Count(r => r.StatusCode == HttpStatusCode.OK));
+        Assert.Equal(9, responses.Count(r => r.StatusCode == HttpStatusCode.Conflict));
+    }
+
     // Kural 4: durumu yalnızca atanan kişi veya bir yönetici değiştirebilir.
 
     [Fact]
