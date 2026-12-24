@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using EkipGorevApi.Data;
 using EkipGorevApi.Errors;
+using EkipGorevApi.Services;
 using EkipGorevApi.Users;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
@@ -17,6 +18,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 
 builder.Services.AddScoped<CurrentUser>();
 
+builder.Services.AddScoped<TaskService>();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
 

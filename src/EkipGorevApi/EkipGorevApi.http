@@ -10,3 +10,31 @@ GET {{host}}/api/users
 ### Kullanıcı bulunamadı: 401
 GET {{host}}/api/users
 X-User-Id: 99
+
+### Görev oluştur
+POST {{host}}/api/tasks
+X-User-Id: 2
+Content-Type: application/json
+
+{
+  "title": "Rapor sayfasını hazırla",
+  "description": "Aylık rapor",
+  "assigneeId": 2,
+  "priority": "High",
+  "dueDate": "2027-01-10"
+}
+
+### Görevleri listele (sayfalı ve filtreli)
+GET {{host}}/api/tasks?status=ToDo&assigneeId=2&page=1&pageSize=20
+X-User-Id: 2
+
+### Alt görev ekle
+POST {{host}}/api/tasks/1/subtasks
+X-User-Id: 2
+Content-Type: application/json
+
+{ "title": "Taslağı çiz" }
+
+### Alt görevi tamamla
+POST {{host}}/api/tasks/1/subtasks/1/complete
+X-User-Id: 2
