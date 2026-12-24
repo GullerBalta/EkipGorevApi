@@ -1,4 +1,12 @@
 @host = http://localhost:5080
 
-### Hazır kullanıcıları listele
+### Hazır kullanıcıları listele (isteği yapan: Mehmet)
 GET {{host}}/api/users
+X-User-Id: 2
+
+### Kullanıcı belirtilmedi: 401
+GET {{host}}/api/users
+
+### Kullanıcı bulunamadı: 401
+GET {{host}}/api/users
+X-User-Id: 99
