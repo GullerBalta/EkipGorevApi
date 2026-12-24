@@ -19,6 +19,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddScoped<CurrentUser>();
 
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<WorkloadReportService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
@@ -48,7 +49,15 @@ var app = builder.Build();
 // Veritabanı ve hazır kullanıcılar ilk açılışta kendiliğinden oluşur.
 using (var scope = app.Services.CreateScope())
 {
-    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+    var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    db.Database.Migrate();
+
+    // "dotnet run --project src/EkipGorevApi -- seed": örnek veriyi ekler ve çıkar.
+    if (args.Contains("seed"))
+    {
+        await SampleDataSeeder.SeedAsync(db, DateTime.UtcNow);
+        return;
+    }
 }
 
 app.UseExceptionHandler();
