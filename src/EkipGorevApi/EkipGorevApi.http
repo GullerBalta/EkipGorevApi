@@ -38,3 +38,21 @@ Content-Type: application/json
 ### Alt görevi tamamla
 POST {{host}}/api/tasks/1/subtasks/1/complete
 X-User-Id: 2
+
+### Görevi başlat
+POST {{host}}/api/tasks/1/status
+X-User-Id: 2
+Content-Type: application/json
+
+{ "status": "InProgress" }
+
+### Yetkisiz kullanıcı (Zeynep) durumu değiştiremez: 403
+POST {{host}}/api/tasks/1/status
+X-User-Id: 3
+Content-Type: application/json
+
+{ "status": "Done" }
+
+### Durum geçmişini gör
+GET {{host}}/api/tasks/1/history
+X-User-Id: 2

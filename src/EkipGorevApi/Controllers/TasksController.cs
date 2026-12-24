@@ -40,6 +40,18 @@ public class TasksController(TaskService taskService) : ControllerBase
         return NoContent();
     }
 
+    [HttpPost("{id:int}/status")]
+    public Task<TaskResponse> ChangeStatus(int id, ChangeStatusRequest request)
+    {
+        return taskService.ChangeStatusAsync(id, request.Status!.Value);
+    }
+
+    [HttpGet("{id:int}/history")]
+    public Task<List<StatusChangeResponse>> GetHistory(int id)
+    {
+        return taskService.GetHistoryAsync(id);
+    }
+
     [HttpPost("{id:int}/subtasks")]
     public async Task<ActionResult<SubTaskResponse>> AddSubTask(int id, SubTaskRequest request)
     {

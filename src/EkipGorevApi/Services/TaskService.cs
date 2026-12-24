@@ -2,12 +2,15 @@ using EkipGorevApi.Data;
 using EkipGorevApi.Dtos;
 using EkipGorevApi.Errors;
 using EkipGorevApi.Models;
+using EkipGorevApi.Users;
 using Microsoft.EntityFrameworkCore;
 
 namespace EkipGorevApi.Services;
 
-public class TaskService(AppDbContext db, TimeProvider timeProvider)
+public class TaskService(AppDbContext db, CurrentUser currentUser, TimeProvider timeProvider)
 {
+    private const int MaxActiveTasksPerUser = 3;
+
     public async Task<PagedResponse<TaskResponse>> ListAsync(TaskListQuery query)
     {
         var tasks = db.Tasks.AsNoTracking();
@@ -58,10 +61,15 @@ public class TaskService(AppDbContext db, TimeProvider timeProvider)
     public async Task<TaskResponse> UpdateAsync(int id, TaskRequest request)
     {
         var task = await FindTaskAsync(id);
+        var assignee = await FindAssigneeAsync(request.AssigneeId!.Value);
+
+        // Aktif görev el değiştiriyorsa yeni kişinin sınırı da kontrol edilir.
+        if (task.Status == TaskItemStatus.InProgress && task.AssigneeId != assignee.Id)
+            await EnsureHasCapacityAsync(assignee);
 
         task.Title = request.Title!;
         task.Description = request.Description;
-        task.Assignee = await FindAssigneeAsync(request.AssigneeId!.Value);
+        task.Assignee = assignee;
         task.Priority = request.Priority!.Value;
         task.DueDate = request.DueDate!.Value;
 
@@ -76,9 +84,61 @@ public class TaskService(AppDbContext db, TimeProvider timeProvider)
         await db.SaveChangesAsync();
     }
 
+    public async Task<TaskResponse> ChangeStatusAsync(int id, TaskItemStatus newStatus)
+    {
+        var task = await FindTaskAsync(id);
+
+        EnsureCanChangeStatus(task);
+        EnsureNextStep(task, newStatus);
+
+        if (newStatus == TaskItemStatus.InProgress)
+            await EnsureHasCapacityAsync(task.Assignee);
+
+        if (newStatus == TaskItemStatus.Done)
+            EnsureSubTasksCompleted(task);
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+
+        task.StatusChanges.Add(new StatusChange
+        {
+            FromStatus = task.Status,
+            ToStatus = newStatus,
+            ChangedByUserId = currentUser.User.Id,
+            ChangedAt = now
+        });
+
+        task.Status = newStatus;
+
+        if (newStatus == TaskItemStatus.InProgress)
+            task.StartedAt = now;
+        else
+            task.CompletedAt = now;
+
+        await db.SaveChangesAsync();
+
+        return TaskResponse.From(task);
+    }
+
+    public async Task<List<StatusChangeResponse>> GetHistoryAsync(int id)
+    {
+        await FindTaskAsync(id);
+
+        return await db.StatusChanges
+            .Where(c => c.TaskItemId == id)
+            .OrderBy(c => c.Id)
+            .Select(c => new StatusChangeResponse(
+                c.FromStatus, c.ToStatus, c.ChangedByUserId, c.ChangedByUser.Name, c.ChangedAt))
+            .ToListAsync();
+    }
+
     public async Task<SubTaskResponse> AddSubTaskAsync(int taskId, SubTaskRequest request)
     {
         var task = await FindTaskAsync(taskId);
+
+        // Aksi halde bitmiş bir görevin bitmemiş alt görevi olurdu.
+        if (task.Status == TaskItemStatus.Done)
+            throw new ApiException(StatusCodes.Status409Conflict,
+                "Tamamlanmış göreve alt görev eklenemez.");
 
         var subTask = new SubTask { Title = request.Title! };
         task.SubTasks.Add(subTask);
@@ -99,6 +159,42 @@ public class TaskService(AppDbContext db, TimeProvider timeProvider)
         await db.SaveChangesAsync();
 
         return SubTaskResponse.From(subTask);
+    }
+
+    private void EnsureCanChangeStatus(TaskItem task)
+    {
+        var user = currentUser.User;
+
+        if (user.Role != UserRole.Admin && user.Id != task.AssigneeId)
+            throw new ApiException(StatusCodes.Status403Forbidden,
+                "Görevin durumunu yalnızca atanan kişi veya bir yönetici değiştirebilir.");
+    }
+
+    private static void EnsureNextStep(TaskItem task, TaskItemStatus newStatus)
+    {
+        if (newStatus != task.Status + 1)
+            throw new ApiException(StatusCodes.Status409Conflict,
+                $"Görev {task.Status} durumundan {newStatus} durumuna geçirilemez. " +
+                "Durum yalnızca ToDo, InProgress, Done sırasıyla birer adım ilerler.");
+    }
+
+    private static void EnsureSubTasksCompleted(TaskItem task)
+    {
+        var remaining = task.SubTasks.Count(s => !s.IsCompleted);
+
+        if (remaining > 0)
+            throw new ApiException(StatusCodes.Status409Conflict,
+                $"Görev tamamlanamaz: {remaining} alt görev henüz tamamlanmadı.");
+    }
+
+    private async Task EnsureHasCapacityAsync(User assignee)
+    {
+        var activeCount = await db.Tasks.CountAsync(
+            t => t.AssigneeId == assignee.Id && t.Status == TaskItemStatus.InProgress);
+
+        if (activeCount >= MaxActiveTasksPerUser)
+            throw new ApiException(StatusCodes.Status409Conflict,
+                $"{assignee.Name} aynı anda en fazla {MaxActiveTasksPerUser} aktif göreve sahip olabilir.");
     }
 
     private async Task<TaskItem> FindTaskAsync(int id)
