@@ -31,6 +31,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         {
             task.Property(t => t.Title).HasMaxLength(200);
             task.Property(t => t.Description).HasMaxLength(2000);
+ 
+            // Rapor sorgusunun okuduğu bütün sütunları içerir, tabloya ayrıca gidilmez.
+            // İlk iki sütun, aktif görev sınırı kontrolünü de hızlandırır.
+            task.HasIndex(t => new { t.AssigneeId, t.Status, t.DueDate, t.CompletedAt, t.StartedAt });
 
             // Görevi olan bir kullanıcı yanlışlıkla silinemesin.
             task.HasOne(t => t.Assignee)

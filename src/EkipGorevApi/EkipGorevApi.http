@@ -56,3 +56,7 @@ Content-Type: application/json
 ### Durum geçmişini gör
 GET {{host}}/api/tasks/1/history
 X-User-Id: 2
+
+### İş yükü raporu
+GET {{host}}/api/reports/workload
+X-User-Id: 1
